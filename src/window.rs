@@ -1241,8 +1241,13 @@ impl MainWindow {
                                     if is_shift_enter {
                                         // ESC+CR: what Alt+Enter sends; TUIs read it as "new line".
                                         term.feed_child(b"\x1b\r");
-                                    } else {
+                                    } else if term.clipboard_has_text() {
                                         term.paste();
+                                    } else {
+                                        // Image (or other non-text) clipboard: send a literal
+                                        // Ctrl+V so TUIs such as Claude Code or agy read the
+                                        // clipboard themselves and attach the image.
+                                        term.feed_child(b"\x16");
                                     }
                                     return glib::Propagation::Stop;
                                 }

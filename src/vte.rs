@@ -170,6 +170,16 @@ impl TerminalWidget {
         }
     }
 
+    /// True when the clipboard offers plain text that VTE can paste.
+    /// False for image-only (or file-only) clipboards, such as a screenshot.
+    pub fn clipboard_has_text(&self) -> bool {
+        let formats = self.widget().clipboard().formats();
+        formats.contains_type(glib::types::Type::STRING)
+            || ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "STRING", "TEXT"]
+                .iter()
+                .any(|m| formats.contain_mime_type(m))
+    }
+
     /// Write raw bytes to the child process, as if typed.
     pub fn feed_child(&self, bytes: &[u8]) {
         unsafe {

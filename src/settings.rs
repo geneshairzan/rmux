@@ -605,7 +605,7 @@ pub fn show_settings_modal(
         ),
         (
             "Ctrl+V pastes",
-            "Paste like Cmd+V on macOS. Turn off to send a literal Ctrl+V (Vim block select, image paste in TUIs).",
+            "Paste like Cmd+V on macOS. Image clipboards still reach TUIs as Ctrl+V. Turn off to always send a literal Ctrl+V (Vim block select).",
             config_state.borrow().terminal.ctrl_v_paste,
             |cfg, on| cfg.terminal.ctrl_v_paste = on,
         ),
