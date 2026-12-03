@@ -87,58 +87,72 @@ impl Pane {
         let term = Rc::new(RefCell::new(term_widget));
         let is_focused = Rc::new(RefCell::new(false));
 
-        // Right-click context menu (Copy / Paste, VSCode-style)
+        // Right-click context menu (Copy / Paste, VSCode-style).
+        //
+        // The menu is built once per pane and re-positioned on every click: creating a
+        // fresh popover per click would leave each previous one parented to the widget.
+        //
+        // The gesture runs in the CAPTURE phase on purpose. When the child application
+        // enables mouse reporting (opencode, vim, htop, tmux, ...), VTE's own exclusive
+        // click gesture claims the press and forwards it to the application, which
+        // swallows the event before a default (bubble) phase handler can run. Capturing
+        // the press first, and claiming it, keeps the menu working in TUIs.
         {
-            let term_copy = term.clone();
-            let term_paste = term.clone();
+            let menu = gtk4::Popover::new();
+            let menu_box = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+            menu_box.set_margin_start(6);
+            menu_box.set_margin_end(6);
+            menu_box.set_margin_top(6);
+            menu_box.set_margin_bottom(6);
+
+            let btn_copy = gtk4::Button::new();
+            btn_copy.add_css_class("flat");
+            btn_copy.add_css_class("workspace-context-item");
+            let copy_lbl = gtk4::Label::new(Some("Copy"));
+            copy_lbl.set_halign(gtk4::Align::Start);
+            copy_lbl.set_hexpand(true);
+            btn_copy.set_child(Some(&copy_lbl));
+            let t_copy = term.clone();
+            let p_copy = menu.clone();
+            btn_copy.connect_clicked(move |_| {
+                t_copy.borrow().copy();
+                p_copy.popdown();
+            });
+            menu_box.append(&btn_copy);
+
+            let btn_paste = gtk4::Button::new();
+            btn_paste.add_css_class("flat");
+            btn_paste.add_css_class("workspace-context-item");
+            let paste_lbl = gtk4::Label::new(Some("Paste"));
+            paste_lbl.set_halign(gtk4::Align::Start);
+            paste_lbl.set_hexpand(true);
+            btn_paste.set_child(Some(&paste_lbl));
+            let t_paste = term.clone();
+            let p_paste = menu.clone();
+            btn_paste.connect_clicked(move |_| {
+                t_paste.borrow().paste();
+                p_paste.popdown();
+            });
+            menu_box.append(&btn_paste);
+
+            menu.set_child(Some(&menu_box));
+            menu.set_parent(term.borrow().widget());
+
             let gesture_right = gtk4::GestureClick::new();
             gesture_right.set_button(3);
+            gesture_right.set_propagation_phase(gtk4::PropagationPhase::Capture);
             gesture_right.connect_pressed(move |gesture, _, x, y| {
-                let anchor: gtk4::Widget = gesture
-                    .widget()
-                    .unwrap_or_else(|| term_copy.borrow().widget().clone());
-                let popover = gtk4::Popover::new();
-                let menu_box = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
-                menu_box.set_margin_start(6);
-                menu_box.set_margin_end(6);
-                menu_box.set_margin_top(6);
-                menu_box.set_margin_bottom(6);
-
-                let btn_copy = gtk4::Button::new();
-                btn_copy.add_css_class("flat");
-                btn_copy.add_css_class("workspace-context-item");
-                let copy_lbl = gtk4::Label::new(Some("Copy"));
-                copy_lbl.set_halign(gtk4::Align::Start);
-                copy_lbl.set_hexpand(true);
-                btn_copy.set_child(Some(&copy_lbl));
-                let t_copy = term_copy.clone();
-                let p_copy = popover.clone();
-                btn_copy.connect_clicked(move |_| {
-                    t_copy.borrow().copy();
-                    p_copy.popdown();
-                });
-                menu_box.append(&btn_copy);
-
-                let btn_paste = gtk4::Button::new();
-                btn_paste.add_css_class("flat");
-                btn_paste.add_css_class("workspace-context-item");
-                let paste_lbl = gtk4::Label::new(Some("Paste"));
-                paste_lbl.set_halign(gtk4::Align::Start);
-                paste_lbl.set_hexpand(true);
-                btn_paste.set_child(Some(&paste_lbl));
-                let t_paste = term_paste.clone();
-                let p_paste = popover.clone();
-                btn_paste.connect_clicked(move |_| {
-                    t_paste.borrow().paste();
-                    p_paste.popdown();
-                });
-                menu_box.append(&btn_paste);
-
-                popover.set_child(Some(&menu_box));
-                popover.set_parent(&anchor);
+                // Shift+right-click stays available to the running application.
+                if gesture
+                    .current_event_state()
+                    .contains(gtk4::gdk::ModifierType::SHIFT_MASK)
+                {
+                    return;
+                }
+                gesture.set_state(gtk4::EventSequenceState::Claimed);
                 let rect = gtk4::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
-                popover.set_pointing_to(Some(&rect));
-                popover.popup();
+                menu.set_pointing_to(Some(&rect));
+                menu.popup();
             });
             term.borrow().widget().add_controller(gesture_right);
         }
