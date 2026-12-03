@@ -998,10 +998,51 @@ impl MainWindow {
 
         // Open Settings Modal over a full-window black scrim (a real layer
         // behind the modal, never wallpaper transparency).
+        // Restart after an update: save the session, quit, and let a detached
+        // helper relaunch rmux once this process is gone. GApplication is
+        // single-instance, so a launch before exit would only re-activate us.
+        let restart_app: Rc<dyn Fn()> = {
+            let win_ref = window.clone();
+            let quit_flag = confirmed_quit.clone();
+            let save = save_now.clone();
+            Rc::new(move || {
+                save();
+                let exe = crate::updater::relaunch_path(std::env::current_exe().ok());
+                let pid = std::process::id().to_string();
+                let spawned = std::process::Command::new("setsid")
+                    .args([
+                        "-f",
+                        "sh",
+                        "-c",
+                        "while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; exec \"$1\"",
+                        &pid,
+                        &exe,
+                    ])
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn();
+                if let Err(e) = spawned {
+                    eprintln!("rmux: restart helper failed to start: {e}");
+                    return;
+                }
+                quit_flag.set(true);
+                for w in gtk4::Window::list_toplevels() {
+                    if let Ok(w) = w.downcast::<gtk4::Window>() {
+                        if w != *win_ref.upcast_ref::<gtk4::Window>() {
+                            w.close();
+                        }
+                    }
+                }
+                win_ref.close();
+            })
+        };
+
         let open_settings = {
             let win_ref = window.clone();
             let state_ref = state.clone();
             let overlay_ref = overlay.clone();
+            let restart_ref = restart_app.clone();
 
             Rc::new(move || {
                 let cfg_cell = Rc::new(RefCell::new(state_ref.borrow().config.clone()));
@@ -1041,6 +1082,10 @@ impl MainWindow {
                     cfg_cell,
                     on_theme_cb,
                     on_font_cb,
+                    {
+                        let restart = restart_ref.clone();
+                        move || restart()
+                    },
                 );
                 let overlay_rm = overlay_ref.clone();
                 let state_sync = state_ref.clone();

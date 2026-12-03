@@ -170,9 +170,31 @@ pub fn install_deb(path: &std::path::Path) -> Result<(), String> {
     }
 }
 
+/// Binary to relaunch after an update. `dpkg` replaces the file under a
+/// running process, so `/proc/self/exe` then reads `<path> (deleted)`;
+/// strip that suffix. Falls back to `rmux` on `PATH`.
+pub fn relaunch_path(current: Option<std::path::PathBuf>) -> String {
+    current
+        .map(|p| {
+            let s = p.to_string_lossy().to_string();
+            s.strip_suffix(" (deleted)").map(str::to_string).unwrap_or(s)
+        })
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| String::from("rmux"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_relaunch_path_strips_deleted_suffix() {
+        let p = std::path::PathBuf::from("/usr/bin/rmux (deleted)");
+        assert_eq!(relaunch_path(Some(p)), "/usr/bin/rmux");
+        let p = std::path::PathBuf::from("/home/u/.local/bin/rmux");
+        assert_eq!(relaunch_path(Some(p)), "/home/u/.local/bin/rmux");
+        assert_eq!(relaunch_path(None), "rmux");
+    }
 
     #[test]
     fn newer_patch_detected() {

@@ -12,6 +12,7 @@ pub fn show_settings_modal(
     config_state: Rc<RefCell<AppConfig>>,
     on_theme_applied: impl Fn(String) + 'static + Clone,
     on_font_applied: impl Fn(String, u32) + 'static + Clone,
+    on_restart: impl Fn() + 'static,
 ) -> gtk4::Window {
     let dialog = gtk4::Window::new();
     dialog.set_title(Some("Settings"));
@@ -715,6 +716,16 @@ pub fn show_settings_modal(
     btn_install.add_css_class("suggested-action");
     btn_install.set_visible(false);
     upd_row.append(&btn_install);
+
+    // Shown after a successful install: saves the session, quits, and relaunches.
+    let btn_restart = gtk4::Button::with_label("Restart Now");
+    btn_restart.add_css_class("suggested-action");
+    btn_restart.set_visible(false);
+    btn_restart.connect_clicked(move |b| {
+        b.set_sensitive(false);
+        on_restart();
+    });
+    upd_row.append(&btn_restart);
     ab_inner.append(&upd_row);
 
     let pending_asset: Rc<RefCell<Option<(String, String)>>> = Rc::new(RefCell::new(None));
@@ -787,6 +798,7 @@ pub fn show_settings_modal(
     let status_install = upd_status_lbl.clone();
     let check_install = btn_check.clone();
     let pending_install = pending_asset.clone();
+    let restart_install = btn_restart.clone();
     btn_install.connect_clicked(move |b| {
         let selected = pending_install.borrow().clone();
         let Some((version, asset_url)) = selected else {
@@ -806,14 +818,16 @@ pub fn show_settings_modal(
         let status_poll = status_install.clone();
         let btn_poll = b.clone();
         let check_poll = check_install.clone();
+        let restart_poll = restart_install.clone();
         glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
             match rx.try_recv() {
                 Ok(Ok(path)) => {
                     status_poll.set_text(&format!(
-                        "Version installed from {}. Restart rmux to run it (close the window, then reopen from the top-bar indicator or the dock).",
+                        "Version installed from {}. Press Restart Now to run it. Workspaces and splits are restored; commands running in terminals will stop.",
                         path.display()
                     ));
                     btn_poll.set_visible(false);
+                    restart_poll.set_visible(true);
                     check_poll.set_sensitive(true);
                     glib::ControlFlow::Break
                 }
